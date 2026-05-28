@@ -13,6 +13,8 @@ FORGEJO_SECRET_KEY := 2crAW4UANgvLipDS6U5obRcFosjSJHQANll6MNfX7P0G3se3fKcCwwK3sz
 FORGEJO_INTERNAL_TOKEN := eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYmYiOjE1NTg4MzY4ODB9.LoKQyK5TN_0kMJFVHWUW0uDAyoGjDP6Mkup4ps2VJN4
 
 PACKAGE := codeberg.org/mvdkleijn/forgejo-sdk/forgejo/v3
+CLI_PACKAGE := ./cmd/forgejo-cli
+CLI_BINARY := forgejo-cli
 
 GOFUMPT_PACKAGE ?= mvdan.cc/gofumpt@v0.7.0
 GOLANGCI_LINT_VERSION ?= v2.9.0
@@ -67,8 +69,9 @@ help: ## Display this help.
 
 .PHONY: clean
 clean: ## Clean build artifacts and test instances.
-	rm -r -f test test-cache
+	rm -r -f test test-cache bin
 	cd forgejo && $(GO) clean -i ./...
+	$(GO) clean -i $(CLI_PACKAGE)
 
 ##@ Development
 
@@ -216,8 +219,18 @@ bench: ## Run benchmarks.
 ##@ Building
 
 .PHONY: build
-build: ## Build the SDK.
+build: ## Build the SDK and CLI.
 	cd forgejo && $(GO) build
+	@mkdir -p bin
+	$(GO) build -o bin/$(CLI_BINARY) $(CLI_PACKAGE)
+
+.PHONY: install
+install: ## Install the CLI to $$GOBIN.
+	$(GO) install $(CLI_PACKAGE)
+
+.PHONY: run
+run: ## Run the CLI (pass ARGS=... for subcommands).
+	$(GO) run $(CLI_PACKAGE) $(ARGS)
 
 .PHONY: swagger-install swagger-generate swagger
 

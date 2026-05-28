@@ -1,0 +1,13 @@
+forgejo-sdk
+
+This repository is a fork of https://codeberg.org/mvdkleijn/forgejo-sdk
+
+Original work:
+  Copyright (c) 2024 The Forgejo Authors
+  Copyright (c) 2016 The Gitea Authors
+  Copyright (c) 2014 The Gogs Authors
+
+Additional work:
+  Copyright (c) 2026 Marat Tukhbatullin
+
+Licensed under the MIT License. See LICENSE for the full license text.
