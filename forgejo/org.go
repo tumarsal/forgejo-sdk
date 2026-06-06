@@ -13,12 +13,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
 )
 
 // Organization represents an organization
 type Organization struct {
 	ID          int64  `json:"id"`
 	UserName    string `json:"username"`
+	Name        string `json:"name"`
 	FullName    string `json:"full_name"`
 	AvatarURL   string `json:"avatar_url"`
 	Description string `json:"description"`
@@ -111,9 +114,68 @@ func (c *Client) CreateOrg(opt CreateOrgOption) (*Organization, *Response, error
 	if err != nil {
 		return nil, nil, err
 	}
-	org := new(Organization)
-	resp, err := c.getParsedResponse("POST", "/orgs", jsonHeader, bytes.NewReader(body), org)
-	return org, resp, err
+	data, resp, err := c.getResponse("POST", "/orgs", jsonHeader, bytes.NewReader(body))
+	if err != nil {
+		return nil, resp, err
+	}
+	org, err := parseCreatedOrganization(resp.StatusCode, data)
+	if err != nil {
+		return nil, resp, newAPIError(resp.StatusCode, data, err)
+	}
+	return org, resp, nil
+}
+
+func (o *Organization) normalizeName() {
+	if o.UserName == "" && o.Name != "" {
+		o.UserName = o.Name
+	}
+}
+
+func (o *Organization) isValid() bool {
+	return o.ID != 0 || o.UserName != ""
+}
+
+func parseCreatedOrganization(statusCode int, data []byte) (*Organization, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return nil, fmt.Errorf("empty organization response")
+	}
+
+	if trimmed[0] == '[' {
+		var validation []validationErrorItem
+		if err := json.Unmarshal(data, &validation); err == nil && len(validation) > 0 && validation[0].Message != "" {
+			msgs := make([]string, 0, len(validation))
+			for _, item := range validation {
+				if item.Field != "" {
+					msgs = append(msgs, fmt.Sprintf("%s: %s", item.Field, item.Message))
+					continue
+				}
+				msgs = append(msgs, item.Message)
+			}
+			return nil, fmt.Errorf("%s", strings.Join(msgs, "; "))
+		}
+
+		if statusCode == http.StatusOK {
+			return nil, fmt.Errorf(
+				"server returned an organization list instead of creating one; use HTTPS in the server URL if HTTP redirects to HTTPS",
+			)
+		}
+		return nil, fmt.Errorf("unexpected organization array in response")
+	}
+
+	if statusCode != http.StatusCreated {
+		return nil, fmt.Errorf("expected status %d Created, got %d", http.StatusCreated, statusCode)
+	}
+
+	var org Organization
+	if err := json.Unmarshal(data, &org); err != nil {
+		return nil, err
+	}
+	org.normalizeName()
+	if !org.isValid() {
+		return nil, fmt.Errorf("invalid organization response: %s", string(data))
+	}
+	return &org, nil
 }
 
 // EditOrgOption options for editing an organization

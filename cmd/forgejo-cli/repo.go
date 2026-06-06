@@ -5,7 +5,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	forgejo "codeberg.org/mvdkleijn/forgejo-sdk/forgejo/v3"
@@ -37,9 +36,9 @@ func newRepoListCmd() *cobra.Command {
 				return err
 			}
 
-			repos, _, err := client.ListMyRepos(forgejo.ListReposOptions{})
+			repos, resp, err := client.ListMyRepos(forgejo.ListReposOptions{})
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if filter != "" {
@@ -96,9 +95,9 @@ func newRepoGetCmd() *cobra.Command {
 				return err
 			}
 
-			repo, _, err := client.GetRepo(owner, name)
+			repo, resp, err := client.GetRepo(owner, name)
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {
@@ -147,14 +146,17 @@ when --owner is set to an organization name.`,
 				Readme:        readme,
 			}
 
-			var repo *forgejo.Repository
+			var (
+				repo *forgejo.Repository
+				resp *forgejo.Response
+			)
 			if owner != "" {
-				repo, _, err = client.CreateOrgRepo(owner, opt)
+				repo, resp, err = client.CreateOrgRepo(owner, opt)
 			} else {
-				repo, _, err = client.CreateRepo(opt)
+				repo, resp, err = client.CreateRepo(opt)
 			}
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {

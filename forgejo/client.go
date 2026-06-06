@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"net/url"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ type ClientOption func(*Client) error
 // Usage of all forgejo.Client methods is concurrency-safe.
 func NewClient(url string, options ...ClientOption) (*Client, error) {
 	client := &Client{
-		url:    strings.TrimSuffix(url, "/"),
+		url:    normalizeServerURL(strings.TrimSuffix(url, "/")),
 		client: &http.Client{},
 		ctx:    context.Background(),
 	}
@@ -251,6 +252,32 @@ func SetDebugMode() ClientOption {
 	}
 }
 
+func (c *Client) debugf(format string, args ...any) {
+	c.mutex.RLock()
+	debug := c.debug
+	c.mutex.RUnlock()
+	if debug {
+		fmt.Fprintf(os.Stderr, format, args...)
+	}
+}
+
+func formatDebugBody(data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	var parsed any
+	if err := json.Unmarshal(data, &parsed); err == nil {
+		if formatted, err := json.MarshalIndent(parsed, "", "  "); err == nil {
+			return string(formatted)
+		}
+	}
+	return string(data)
+}
+
+func (c *Client) logResponseBody(statusCode int, data []byte) {
+	c.debugf("Response status: %d\nResponse body:\n%s\n\n", statusCode, formatDebugBody(data))
+}
+
 func newResponse(r *http.Response) *Response {
 	response := &Response{Response: r}
 	response.parseLinkHeader()
@@ -303,13 +330,10 @@ func (r *Response) parseLinkHeader() {
 }
 
 func (c *Client) getWebResponse(method, path string, body io.Reader) ([]byte, *Response, error) {
-	c.mutex.RLock()
-	debug := c.debug
-	if debug {
-		fmt.Printf("%s: %s\nBody: %v\n", method, c.url+path, body)
-	}
+	c.debugf("%s: %s\nBody: %v\n", method, c.url+path, body)
 	req, err := http.NewRequestWithContext(c.ctx, method, c.url+path, body)
 
+	c.mutex.RLock()
 	client := c.client // client ref can change from this point on so safe it
 	c.mutex.RUnlock()
 
@@ -324,25 +348,24 @@ func (c *Client) getWebResponse(method, path string, body io.Reader) ([]byte, *R
 
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
-	if debug {
-		fmt.Printf("Response: %v\n\n", resp)
+	if err != nil {
+		return nil, newResponse(resp), err
 	}
+	c.logResponseBody(resp.StatusCode, data)
 
-	return data, newResponse(resp), err
+	return data, newResponse(resp), nil
 }
 
 func (c *Client) doRequest(method, path string, header http.Header, body io.Reader) (*Response, error) {
-	c.mutex.RLock()
-	debug := c.debug
-	if debug {
-		var bodyStr string
-		if body != nil {
-			bs, _ := io.ReadAll(body)
-			body = bytes.NewReader(bs)
-			bodyStr = string(bs)
-		}
-		fmt.Printf("%s: %s\nHeader: %v\nBody: %s\n", method, c.url+"/api/v1"+path, header, bodyStr)
+	var bodyStr string
+	if body != nil {
+		bs, _ := io.ReadAll(body)
+		body = bytes.NewReader(bs)
+		bodyStr = string(bs)
 	}
+	c.debugf("%s: %s\nHeader: %v\nBody: %s\n", method, c.url+"/api/v1"+path, header, bodyStr)
+
+	c.mutex.RLock()
 	req, err := http.NewRequestWithContext(c.ctx, method, c.url+"/api/v1"+path, body)
 	if err != nil {
 		c.mutex.RUnlock()
@@ -382,26 +405,21 @@ func (c *Client) doRequest(method, path string, header http.Header, body io.Read
 	if err != nil {
 		return nil, err
 	}
-	if debug {
-		fmt.Printf("Response: %v\n\n", resp)
-	}
 
 	return newResponse(resp), nil
 }
 
 // Modernized version of doRequest
 func (c *Client) doRequestWithContext(ctx context.Context, method, path string, header http.Header, body io.Reader) (Response, error) {
-	c.mutex.RLock()
-	debug := c.debug
-	if debug {
-		var bodyStr string
-		if body != nil {
-			bs, _ := io.ReadAll(body)
-			body = bytes.NewReader(bs)
-			bodyStr = string(bs)
-		}
-		fmt.Printf("%s: %s\nHeader: %v\nBody: %s\n", method, c.url+"/api/v1"+path, header, bodyStr)
+	var bodyStr string
+	if body != nil {
+		bs, _ := io.ReadAll(body)
+		body = bytes.NewReader(bs)
+		bodyStr = string(bs)
 	}
+	c.debugf("%s: %s\nHeader: %v\nBody: %s\n", method, c.url+"/api/v1"+path, header, bodyStr)
+
+	c.mutex.RLock()
 	req, err := http.NewRequestWithContext(ctx, method, c.url+"/api/v1"+path, body)
 	if err != nil {
 		c.mutex.RUnlock()
@@ -441,9 +459,6 @@ func (c *Client) doRequestWithContext(ctx context.Context, method, path string, 
 	if err != nil {
 		return Response{}, err
 	}
-	if debug {
-		fmt.Printf("Response: %v\n\n", resp)
-	}
 
 	return *newResponse(resp), nil
 }
@@ -467,22 +482,7 @@ func statusCodeToErr(resp *Response) (body []byte, err error) {
 		return nil, fmt.Errorf("body read on HTTP error %d: %v", resp.StatusCode, err)
 	}
 
-	// Try to unmarshal and get an error message
-	errMap := make(map[string]interface{})
-	if err = json.Unmarshal(data, &errMap); err != nil {
-		// when the JSON can't be parsed, data was probably empty or a
-		// plain string, so we try to return a helpful error anyway
-		path := resp.Request.URL.Path
-		method := resp.Request.Method
-		return data, fmt.Errorf("unknown API Error: %d\nRequest: '%s' with '%s' method and '%s' body", resp.StatusCode, path, method, string(data))
-	}
-
-	if msg, ok := errMap["message"]; ok {
-		return data, fmt.Errorf("%v", msg)
-	}
-
-	// If no error message, at least give status and data
-	return data, fmt.Errorf("%s: %s", resp.Status, string(data))
+	return data, parseAPIErrorBody(resp.StatusCode, data, resp)
 }
 
 func (c *Client) getResponseReader(method, path string, header http.Header, body io.Reader) (io.ReadCloser, *Response, error) {
@@ -510,6 +510,7 @@ func (c *Client) getResponse(method, path string, header http.Header, body io.Re
 	// check for errors
 	data, err := statusCodeToErr(resp)
 	if err != nil {
+		c.logResponseBody(resp.StatusCode, data)
 		return data, resp, err
 	}
 
@@ -518,6 +519,7 @@ func (c *Client) getResponse(method, path string, header http.Header, body io.Re
 	if err != nil {
 		return nil, resp, err
 	}
+	c.logResponseBody(resp.StatusCode, data)
 
 	return data, resp, nil
 }
@@ -532,6 +534,7 @@ func (c *Client) getResponseWithContext(ctx context.Context, method, path string
 
 	data, err := statusCodeToErr(&resp)
 	if err != nil {
+		c.logResponseBody(resp.StatusCode, data)
 		return data, resp, err
 	}
 
@@ -539,6 +542,7 @@ func (c *Client) getResponseWithContext(ctx context.Context, method, path string
 	if err != nil {
 		return nil, resp, err
 	}
+	c.logResponseBody(resp.StatusCode, data)
 
 	return data, resp, nil
 }
@@ -548,7 +552,10 @@ func (c *Client) getParsedResponse(method, path string, header http.Header, body
 	if err != nil {
 		return resp, err
 	}
-	return resp, json.Unmarshal(data, obj)
+	if err := json.Unmarshal(data, obj); err != nil {
+		return resp, newAPIError(resp.StatusCode, data, err)
+	}
+	return resp, nil
 }
 
 // Modernized version of getParsedResponse
@@ -557,7 +564,10 @@ func (c *Client) getParsedResponseWithContext(ctx context.Context, method, path 
 	if err != nil {
 		return resp, err
 	}
-	return resp, json.Unmarshal(data, obj)
+	if err := json.Unmarshal(data, obj); err != nil {
+		return resp, newAPIError(resp.StatusCode, data, err)
+	}
+	return resp, nil
 }
 
 func (c *Client) getStatusCode(method, path string, header http.Header, body io.Reader) (int, *Response, error) {
@@ -589,4 +599,19 @@ func escapeValidatePathSegments(seg ...*string) error {
 		*seg[i] = url.PathEscape(*seg[i])
 	}
 	return nil
+}
+
+// normalizeServerURL upgrades plain HTTP to HTTPS for remote hosts so POST requests
+// are not turned into GET by redirects during API calls.
+func normalizeServerURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" {
+		return raw
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+		return raw
+	}
+	u.Scheme = "https"
+	return u.String()
 }

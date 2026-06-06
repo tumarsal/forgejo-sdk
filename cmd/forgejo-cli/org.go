@@ -5,7 +5,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	forgejo "codeberg.org/mvdkleijn/forgejo-sdk/forgejo/v3"
@@ -37,9 +36,9 @@ func newOrgListCmd() *cobra.Command {
 				return err
 			}
 
-			orgs, _, err := client.ListMyOrgs(forgejo.ListOrgsOptions{})
+			orgs, resp, err := client.ListMyOrgs(forgejo.ListOrgsOptions{})
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if filter != "" {
@@ -87,9 +86,9 @@ func newOrgGetCmd() *cobra.Command {
 				return err
 			}
 
-			org, _, err := client.GetOrg(args[0])
+			org, resp, err := client.GetOrg(args[0])
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {
@@ -137,9 +136,9 @@ func newOrgCreateCmd() *cobra.Command {
 				opt.Visibility = forgejo.VisibleType(visibility)
 			}
 
-			org, _, err := client.CreateOrg(opt)
+			org, resp, err := client.CreateOrg(opt)
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {

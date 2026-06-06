@@ -17,7 +17,10 @@ const (
 	defaultUser = "forgejo-cli"
 )
 
-var jsonOutput bool
+var (
+	jsonOutput    bool
+	verboseOutput bool
+)
 
 func newRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
@@ -45,6 +48,7 @@ or a .env file in the current directory.`,
 	pf.String("user-agent", defaultUser, "User-Agent header")
 	pf.Duration("timeout", 0, "HTTP client timeout (e.g. 30s)")
 	pf.BoolVar(&jsonOutput, "json", false, "Output JSON instead of a table")
+	pf.BoolVarP(&verboseOutput, "verbose", "v", false, "Log all HTTP requests and responses to stderr")
 
 	_ = viper.BindPFlag("config", pf.Lookup("config"))
 	_ = viper.BindPFlag("url", pf.Lookup("url"))

@@ -42,9 +42,9 @@ func newKeyListCmd() *cobra.Command {
 				return err
 			}
 
-			keys, _, err := client.ListMyPublicKeys(forgejo.ListPublicKeysOptions{})
+			keys, resp, err := client.ListMyPublicKeys(forgejo.ListPublicKeysOptions{})
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {
@@ -100,13 +100,13 @@ Use --from-local to read the first available public key from ~/.ssh/
 				return err
 			}
 
-			key, _, err := client.CreatePublicKey(forgejo.CreateKeyOption{
+			key, resp, err := client.CreatePublicKey(forgejo.CreateKeyOption{
 				Title:    title,
 				Key:      keyContent,
 				ReadOnly: readOnly,
 			})
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {

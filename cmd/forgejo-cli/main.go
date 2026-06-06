@@ -11,7 +11,11 @@ import (
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if isConfigError(err) {
+			fmt.Fprintf(os.Stderr, "configuration: %v\n", err)
+		} else {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }

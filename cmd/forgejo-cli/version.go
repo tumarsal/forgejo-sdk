@@ -5,8 +5,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 )
 
@@ -20,9 +18,9 @@ func newVersionCmd() *cobra.Command {
 				return err
 			}
 
-			version, _, err := client.ServerVersion()
+			version, resp, err := client.ServerVersion()
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {

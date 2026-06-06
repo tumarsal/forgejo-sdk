@@ -33,3 +33,4 @@ coverage.out
 test
 test-cache
 swagger.v1.json
+forgejo-cli

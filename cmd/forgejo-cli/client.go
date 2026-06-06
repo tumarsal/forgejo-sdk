@@ -88,6 +88,9 @@ func newClient(cmd *cobra.Command) (*forgejo.Client, error) {
 	if timeout > 0 {
 		opts = append(opts, forgejo.SetHTTPClient(&http.Client{Timeout: timeout}))
 	}
+	if verboseOutput {
+		opts = append(opts, forgejo.SetDebugMode())
+	}
 
 	client, err := forgejo.NewClient(url, opts...)
 	if err != nil {

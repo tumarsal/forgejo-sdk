@@ -7,10 +7,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
+
+	forgejo "codeberg.org/mvdkleijn/forgejo-sdk/forgejo/v3"
 )
 
 func printJSON(v any) error {
@@ -40,10 +41,9 @@ func printLine(format string, args ...any) {
 	fmt.Fprintf(os.Stdout, format+"\n", args...)
 }
 
-func handleAPIError(w io.Writer, err error) {
-	if isConfigError(err) {
-		fmt.Fprintf(w, "configuration: %v\n", err)
-		return
+func reportAPIError(err error, _ *forgejo.Response) error {
+	if err == nil {
+		return nil
 	}
-	fmt.Fprintf(w, "api: %v\n", err)
+	return fmt.Errorf("api: %w", err)
 }

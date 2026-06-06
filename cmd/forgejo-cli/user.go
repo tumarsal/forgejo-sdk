@@ -5,8 +5,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 )
 
@@ -25,9 +23,9 @@ func newUserCmd() *cobra.Command {
 				return err
 			}
 
-			user, _, err := client.GetMyUserInfo()
+			user, resp, err := client.GetMyUserInfo()
 			if err != nil {
-				return fmt.Errorf("api: %w", err)
+				return reportAPIError(err, resp)
 			}
 
 			if jsonOutput {
